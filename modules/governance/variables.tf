@@ -59,6 +59,18 @@ variable "pu_peering_scopes" {
   type        = map(string)
 }
 
+variable "team_peering_scopes" {
+  description = "Policy B2 scopes on the Team side (resource groups). Ignored when create_management_groups = true (assigned to mg-platform and mg-landingzones-team)."
+  type        = map(string)
+  default     = {}
+}
+
+variable "pu_subscription_id" {
+  description = "Policy B2: peerings whose remote VNet sits in this subscription are denied on the Team side. null in a single-subscription lab (B2 then matches the PU VNet IDs only)."
+  type        = string
+  default     = null
+}
+
 variable "pu_allowed_peering_vnet_ids" {
   description = "The PU hub and PU spoke VNet IDs."
   type        = list(string)

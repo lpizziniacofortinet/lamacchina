@@ -1,6 +1,6 @@
 # Full LA MACCHINA Azure footprint, composed from the smaller modules.
 # environments/lab and environments/prod call this module with different
-# sizing and subscription mappings. The IP plan is the one from spec v1.5
+# sizing and subscription mappings. The IP plan is the one from spec v1.6
 # section 3.1 and is identical in both environments.
 
 terraform {
@@ -18,11 +18,18 @@ terraform {
     random = {
       source = "hashicorp/random"
     }
+    tls = {
+      source = "hashicorp/tls"
+    }
   }
 }
 
 data "azurerm_client_config" "current" {
   provider = azurerm.connectivity
+}
+
+data "azurerm_client_config" "pu" {
+  provider = azurerm.pu
 }
 
 resource "random_string" "unique" {
@@ -43,7 +50,7 @@ locals {
     spoke_data    = "10.100.16.0/20"
     spoke_compute = "10.100.32.0/20"
     spoke_pu      = "10.100.48.0/22"
-    pu_hub        = "10.100.52.0/24"
+    pu_hub        = "10.100.52.0/23" # v1.6: /23 (Bastion, log collector, AMPLS PE)
     hq            = "10.20.0.0/16"
     trackside_ch  = "10.10.10.0/24"
     trackside_pu  = "10.10.20.0/24"
@@ -53,6 +60,7 @@ locals {
   pair_b_ilb  = "10.100.52.68"
   team_dns_ip = "10.100.1.68"
   pu_dns_ip   = "10.100.52.164"
+  pu_log_ip   = "10.100.53.4"
 
   # ------------------------------------------------------------ Tags (spec 10.1)
   base_tags = {
@@ -104,6 +112,11 @@ locals {
     "privatelink.dfs.core.windows.net",
     "privatelink.vaultcore.azure.net",
     "privatelink.wvd.microsoft.com",
+    # v1.6: Azure Monitor Private Link (AMPLS) for law-bb-pu-weu
+    "privatelink.monitor.azure.com",
+    "privatelink.oms.opinsights.azure.com",
+    "privatelink.ods.opinsights.azure.com",
+    "privatelink.agentsvc.azure-automation.net",
   ]
 }
 
@@ -244,7 +257,12 @@ module "hub_pu" {
     nva_mgmt     = var.fortigate_pu.dedicated_sync_mgmt_nics ? "10.100.52.144/28" : null
     dns_inbound  = "10.100.52.160/28"
     dns_outbound = "10.100.52.176/28"
-    bastion      = var.pu_hub.enable_bastion ? "10.100.52.192/26" : null # spec reserve, used for the PU Bastion
+    bastion      = "10.100.52.192/26" # v1.6: PU Bastion (subnet always created, Bastion itself optional)
+  }
+
+  extra_subnets = {
+    "snet-pu-log-fwd" = { cidr = "10.100.53.0/28" }
+    "snet-pu-hub-pe"  = { cidr = "10.100.53.16/28", private_endpoints = true }
   }
 
   dns_inbound_ip       = local.pu_dns_ip
@@ -270,6 +288,7 @@ module "hub_pu" {
     ilb_ip                   = local.pair_b_ilb
     internal_cidrs           = [local.ip.pu_hub, local.ip.spoke_pu, "168.63.129.16/32"]
     lab_allow_spoke_egress   = var.fortigate_pu.lab_allow_spoke_egress
+    syslog_server            = local.pu_log_ip # FW-11b
   }
 
   tags = local.tags_pu
@@ -339,11 +358,11 @@ module "spoke_pu" {
 
   subnets = {
     "snet-pu-pe" = { cidr = "10.100.48.0/24", private_endpoints = true }
-    # v1.5 review fix: AVD -> PE traffic inside Spoke 3 goes through Pair B (FW-08).
+    # v1.6: AVD -> PE traffic inside Spoke 3 goes through Pair B (FW-08).
     "snet-pu-avd" = { cidr = "10.100.49.0/24", extra_routes = { "10.100.48.0/24" = local.pair_b_ilb } }
   }
 
-  # Spec v1.5 6.4: Team/HQ ranges routed to Pair B (no blackholes) so FW-98 logs every probe.
+  # Spec v1.6 6.4: Team/HQ ranges routed to Pair B (no blackholes) so FW-98 logs every probe.
   routes = {
     "0.0.0.0/0"              = local.pair_b_ilb
     (local.ip.team_hub)      = local.pair_b_ilb
@@ -599,6 +618,30 @@ module "avd" {
   tags                       = local.tags_pu
 }
 
+# ================================================================ PU logging (v1.6, zero L3 bridge)
+
+module "pu_logging" {
+  source    = "../pu-logging"
+  providers = { azurerm = azurerm.pu }
+
+  unique                     = local.unique
+  resource_group_name        = azurerm_resource_group.pu_hub.name
+  location                   = var.location
+  collector_subnet_id        = module.hub_pu.extra_subnet_ids["snet-pu-log-fwd"]
+  collector_ip               = local.pu_log_ip
+  private_endpoint_subnet_id = module.hub_pu.extra_subnet_ids["snet-pu-hub-pe"]
+  private_dns_zone_ids       = module.dns_pu.zone_ids
+  egress_next_hop            = local.pair_b_ilb
+  syslog_source_cidrs = compact([
+    module.hub_pu.subnet_cidrs.nva_trust,
+    module.hub_pu.subnet_cidrs.nva_mgmt,
+  ])
+  bastion_cidr         = var.pu_hub.enable_bastion ? module.hub_pu.subnet_cidrs.bastion : null
+  retention_in_days    = var.management.retention_in_days
+  reader_principal_ids = var.pu_log_reader_principal_ids
+  tags                 = local.tags_pu
+}
+
 # ================================================================ Governance
 
 module "governance" {
@@ -636,6 +679,14 @@ module "governance" {
     pu_hub = azurerm_resource_group.pu_hub.id
     pu     = azurerm_resource_group.pu.id
   }
+
+  # Policy B2 (v1.6): Team resource groups / MGs may not peer into PU.
+  team_peering_scopes = {
+    hub     = azurerm_resource_group.hub.id
+    data    = azurerm_resource_group.data.id
+    compute = azurerm_resource_group.compute.id
+  }
+  pu_subscription_id = var.governance.create_management_groups ? data.azurerm_client_config.pu.subscription_id : null
 
   pu_allowed_peering_vnet_ids = [module.hub_pu.vnet_id, module.spoke_pu.vnet_id]
 }

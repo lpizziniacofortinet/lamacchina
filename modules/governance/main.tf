@@ -1,9 +1,10 @@
 # Management groups and the "non-negotiable" Azure Policy guardrails (spec 8.3).
 #
-# Implemented: #1 deny public PaaS access, #2 deny Public IPs in spokes,
-# #3 deny PU peering outside the PU domain, #4 allowed locations,
-# #6 required FinOps tags.
-# Not yet here: #5 CMK + TLS on Storage/SQL/KV, #7 signed images (Ratify).
+# Implemented (spec v1.6 numbering): #1 deny public PaaS access,
+# #2 deny Public IPs in spokes, #3 Policy B1 (PU may only peer inside the
+# PU domain), #4 Policy B2 (Team may not peer into PU), #5 allowed
+# locations, #7 required FinOps tags.
+# Not yet here: #6 CMK + TLS on Storage/SQL/KV, #8 signed images (Ratify).
 
 terraform {
   required_providers {
@@ -117,6 +118,41 @@ resource "azurerm_policy_definition" "deny_pu_peering" {
   })
 }
 
+# Policy B2 (spec v1.6 Appendix B): the Team side may not peer into the PU domain.
+resource "azurerm_policy_definition" "deny_peering_into_pu" {
+  name                = "bb-deny-peering-into-pu"
+  display_name        = "BB: Team VNets may not peer into the PU domain"
+  policy_type         = "Custom"
+  mode                = "All"
+  management_group_id = local.definition_mg_id
+
+  parameters = jsonencode({
+    puVnetIds             = { type = "Array" }
+    puSubscriptionPattern = { type = "String" }
+  })
+
+  policy_rule = jsonencode({
+    if = {
+      allOf = [
+        { field = "type", equals = "Microsoft.Network/virtualNetworks/virtualNetworkPeerings" },
+        {
+          anyOf = [
+            {
+              field = "Microsoft.Network/virtualNetworks/virtualNetworkPeerings/remoteVirtualNetwork.id"
+              in    = "[parameters('puVnetIds')]"
+            },
+            {
+              field = "Microsoft.Network/virtualNetworks/virtualNetworkPeerings/remoteVirtualNetwork.id"
+              like  = "[parameters('puSubscriptionPattern')]"
+            },
+          ]
+        },
+      ]
+    }
+    then = { effect = "Deny" }
+  })
+}
+
 # ---------------------------------------------------------------- Assignments
 
 locals {
@@ -135,6 +171,14 @@ locals {
   } : { for k, id in var.pu_peering_scopes : k => { id = id, kind = "rg" } }
 
   deny_public_ip_scopes = { for k, id in var.deny_public_ip_scopes : k => { id = id, kind = "rg" } }
+
+  team_peering_scopes = var.create_management_groups ? {
+    platform = { id = azurerm_management_group.child["platform"].id, kind = "mg" }
+    team     = { id = azurerm_management_group.child["team"].id, kind = "mg" }
+  } : { for k, id in var.team_peering_scopes : k => { id = id, kind = "rg" } }
+
+  # Never matches when no PU subscription is given (single-subscription lab).
+  pu_subscription_pattern = var.pu_subscription_id == null ? "/subscriptions/none/*" : "/subscriptions/${var.pu_subscription_id}/*"
 
   raw_assignments = concat(
     [for k, s in local.baseline_scopes : {
@@ -179,6 +223,18 @@ locals {
       scope      = s
       definition = azurerm_policy_definition.deny_pu_peering.id
       parameters = jsonencode({ allowedRemoteVnets = { value = var.pu_allowed_peering_vnet_ids } })
+      not_scopes = []
+      enforce    = true
+    }],
+    [for k, s in local.team_peering_scopes : {
+      key        = "deny-peer-into-pu"
+      scope_key  = k
+      scope      = s
+      definition = azurerm_policy_definition.deny_peering_into_pu.id
+      parameters = jsonencode({
+        puVnetIds             = { value = var.pu_allowed_peering_vnet_ids }
+        puSubscriptionPattern = { value = local.pu_subscription_pattern }
+      })
       not_scopes = []
       enforce    = true
     }],

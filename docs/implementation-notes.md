@@ -1,16 +1,16 @@
 # Implementation notes
 
-Where the Terraform differs from BBR-ARCH-TEL-2026-001 v1.5, and why.
+Where the Terraform differs from BBR-ARCH-TEL-2026-001 v1.6, and why.
 
 ## Spec issues found while writing the code
 
-1. **Pair B VM size.** The spec gives Pair B `Standard_F4s_v2`, but that size
+1. **Pair B VM size (still in v1.6).** The spec gives Pair B `Standard_F4s_v2`, but that size
    allows only 2 NICs and Pair B uses 4 (untrust, trust, FGSP sync, mgmt).
    Prod uses `Standard_F8s_v2`, the smallest Fsv2 size with 4 NICs.
 
-2. **Policy #2 vs the PU hub.** Policy #2 denies Public IPs in the Spoke 3
-   subscription, but since v1.5 the PU hub lives in that same subscription,
-   and Pair B's External LB (and the PU Bastion) need public IPs. The code
+2. **Policy #2 vs the PU hub (still in v1.6).** Policy #2 denies Public IPs in
+   the Spoke 3 subscription, but the PU hub lives in that same subscription,
+   and Pair B's External LB and the PU Bastion need public IPs. The code
    assigns the policy to the spoke resource groups instead of subscriptions.
 
 3. **FGSP syntax in Appendix D.** `config system cluster-sync` is the older
@@ -22,14 +22,24 @@ Where the Terraform differs from BBR-ARCH-TEL-2026-001 v1.5, and why.
    `privatelink.westeurope.batch.azure.com`; the code uses
    `privatelink.batch.azure.com`. Verify against current Microsoft docs.
 
-5. **Pair B logging and management (review finding).** With zero peering to
-   the Team hub, Pair B cannot reach FortiAnalyzer or the Team Bastion. Prod
-   deploys a Bastion in the PU hub (using the spec's reserved
-   10.100.52.192/26); the log path is still open.
+5. **AMPLS needs a Data Collection Endpoint and Rule.** v1.6 describes the
+   collector and the AMPLS Private Endpoint; the code also creates the DCE
+   (added to the AMPLS scope) and a syslog DCR, which the Azure Monitor Agent
+   needs to send data privately. The PU DNS zones include the four Azure
+   Monitor `privatelink` zones for the same reason.
 
-6. **Spoke 3 internal inspection (review finding).** The AVD subnet carries an
-   extra route `10.100.48.0/24 -> Pair B` so FW-08 traffic really crosses the
-   firewall. Spokes 1 and 2 rely on NSGs for traffic inside the same VNet.
+6. **Log collector egress.** The collector subnet routes `0.0.0.0/0` to
+   Pair B so the VM can install `rsyslog-gnutls` and reach Entra ID. In prod
+   that needs a matching FortiOS policy (FQDN-restricted).
+
+7. **Policy B2 in a single-subscription lab.** B2 denies peerings whose
+   remote VNet is in the PU subscription. In the lab every role shares one
+   subscription, so B2 matches the PU VNet IDs instead, assigned to the Team
+   resource groups.
+
+8. **Azure Lighthouse is not needed** for Sentinel cross-workspace queries:
+   both workspaces are in the same tenant, so the code grants
+   Log Analytics Reader on `law-bb-pu-weu` to the SOC principals you pass in.
 
 ## Choices made in the code
 

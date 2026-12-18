@@ -22,3 +22,7 @@ backend.hcl
 .vscode/
 .idea/
 .DS_Store
+
+# Python
+__pycache__/
+*.pyc

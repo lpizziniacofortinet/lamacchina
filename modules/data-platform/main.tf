@@ -143,7 +143,7 @@ resource "azurerm_kusto_database" "telemetry" {
   soft_delete_period  = var.adx.soft_delete_period
 }
 
-# Queued ingestion with a tight batching policy (spec v1.5, 7.1).
+# Queued ingestion with a tight batching policy (spec v1.5+, 7.1).
 resource "azurerm_kusto_script" "batching_policy" {
   name        = "ingestion-batching"
   database_id = azurerm_kusto_database.telemetry.id

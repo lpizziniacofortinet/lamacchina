@@ -139,3 +139,9 @@ variable "management" {
     daily_quota_gb    = number
   })
 }
+
+variable "pu_log_reader_principal_ids" {
+  description = "Principals (e.g. the Team SOC group) granted Log Analytics Reader on law-bb-pu-weu for Sentinel cross-workspace queries."
+  type        = list(string)
+  default     = []
+}

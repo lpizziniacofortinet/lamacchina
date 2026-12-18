@@ -44,6 +44,15 @@ config router static
     next
 %{ endfor ~}
 end
+%{ if syslog_server != "" ~}
+config log syslogd setting
+    set status enable
+    set server "${syslog_server}"
+    set mode reliable
+    set port 6514
+    set enc-algorithm high
+end
+%{ endif ~}
 %{ if peer_sync_ip != "" ~}
 config system ha
     set session-pickup enable

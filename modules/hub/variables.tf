@@ -30,6 +30,15 @@ variable "cidrs" {
   })
 }
 
+variable "extra_subnets" {
+  description = "Additional hub subnets (e.g. PU log collector, hub Private Endpoints). NSGs/route tables are attached by the module that uses them."
+  type = map(object({
+    cidr              = string
+    private_endpoints = optional(bool, false)
+  }))
+  default = {}
+}
+
 variable "dns_inbound_ip" {
   description = "Static IP of the DNS Private Resolver inbound endpoint (e.g. 10.100.1.68)."
   type        = string
@@ -93,6 +102,7 @@ variable "fortigate" {
     ilb_ip                   = string
     internal_cidrs           = list(string)
     lab_allow_spoke_egress   = bool
+    syslog_server            = optional(string, "")
   })
 }
 

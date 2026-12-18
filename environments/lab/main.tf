@@ -1,4 +1,4 @@
-# LAB: the full topology of spec v1.5 in ONE subscription, downsized.
+# LAB: the full topology of spec v1.6 in ONE subscription, downsized.
 # Single FortiGate per hub (PAYG, Standard_F2s_v2, 2 NICs), Event Hubs
 # Standard, ADX Dev SKU, small AKS, no ExpressRoute, no Route Server,
 # no Bastion, no Service Bus (Premium only), no Sentinel.

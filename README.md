@@ -1,12 +1,18 @@
 # LA MACCHINA — Azure infrastructure (Terraform)
 
-Infrastructure-as-code for **BBR-ARCH-TEL-2026-001 v1.5**, the Blue Boar Racing
+Infrastructure-as-code for **BBR-ARCH-TEL-2026-001 v1.6**, the Blue Boar Racing
 hybrid telemetry architecture (project LA MACCHINA, Soppalco Racing Team).
 
 It deploys the Azure side of the design: a Team hub with FortiGate Pair A,
 a separate PU hub with Pair B (never peered to each other), three spokes,
-split Private DNS, private-only data services, private AKS, AVD control plane
-and the Azure Policy guardrails.
+split Private DNS, private-only data services, private AKS, the AVD control
+plane, PU logging over Private Link, and the Azure Policy guardrails.
+
+![Architecture overview](docs/images/01-overview.png)
+
+**→ Read [docs/architecture.md](docs/architecture.md)** for the full
+explanation: isolation model, traffic paths, data flow, governance and how
+each part maps to a Terraform module.
 
 > Acceptance tests (AT-01 … AT-13) are not part of this repo yet.
 
@@ -28,10 +34,14 @@ modules/
   data-platform/    Event Hubs, Service Bus, ADX, ADLS Gen2, Azure SQL, Key Vault
   aks-platform/     private AKS (CNI Overlay + Cilium), ACR, Batch account
   avd/              AVD host pool, app group, workspace, Private Link
+  pu-logging/       law-bb-pu-weu, AMPLS, DCE/DCR, syslog collector VM (Pair B logs)
   management/       Log Analytics + Sentinel
   governance/       management groups + policy definitions/assignments
 docs/
+  architecture.md           architecture explained, with diagrams
   implementation-notes.md   where the code differs from the spec, and why
+  diagrams/                 diagram sources (Python `diagrams`, Azure icons)
+  images/                   rendered diagrams
 ```
 
 ## Lab vs prod
@@ -43,6 +53,7 @@ docs/
 | FortiGate Pair A / B | 1 × F2s_v2 each, 2 NICs, PAYG | 2 × F8s_v2 each (FGSP), 4 NICs |
 | Route Server / ExpressRoute GW | off (flags) | on |
 | Bastion | off | Premium (Team), Standard (PU) |
+| PU logging (collector + AMPLS + workspace) | on (B2s collector) | on |
 | Event Hubs | Standard | Premium |
 | Service Bus | off (Private Link needs Premium) | Premium |
 | ADX | Dev SKU, 1 node | L8as_v3 × 2, zonal |
@@ -75,7 +86,8 @@ Notes:
   day-1 FortiOS config, planned as a separate `fortios` stage.
 - Marketplace terms for the FortiGate image are accepted once per subscription
   (Pair A does it in the lab; both pairs do it in prod).
-- The FortiGate admin password is generated and exposed as a sensitive output.
+- The FortiGate admin password and the log collector SSH key are generated and
+  exposed as sensitive outputs.
 
 ## Deploying prod
 
@@ -95,9 +107,10 @@ policies).
 
 - FortiOS day-1 config (`fortios` provider): IPsec to trackside/HQ/PU HQ,
   firewall policy matrix FW-01…FW-99, SNAT toward Private Endpoints
-- Pair B log path to FortiAnalyzer/Sentinel (review finding, see notes)
+- Sentinel analytics rules (e.g. the FW-98 P1 cross-workspace rule)
+- Internal-PKI certificate for the log collector (a self-signed one is generated)
 - Customer-managed keys, including cross-tenant CMK for the PU domain
-- Policies #5 (CMK + TLS) and #7 (signed images via Ratify)
+- Policies #6 (CMK + TLS) and #8 (signed images via Ratify)
 - AVD session hosts and scaling plan, the AVD "global" feed Private Endpoint
 - Batch pools, Azure ML workspace, KEDA scalers, Managed Grafana
 - Race-weekend scale-up/scale-down pipelines (spec 10.3)

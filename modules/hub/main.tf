@@ -1,4 +1,4 @@
-# Hub VNet used twice (spec v1.5 section 6.3):
+# Hub VNet used twice (spec v1.6 section 6.3):
 #   - Team Hub  (vnet-bb-hub-weu,    sub-bb-connectivity):   Route Server + ER GW + Pair A
 #   - PU Hub    (vnet-bb-pu-hub-weu, sub-bb-prod-pu-isolated): Pair B only, no Route Server
 # The two hubs are never peered with each other.
@@ -21,7 +21,7 @@ locals {
     var.cidrs.nva_mgmt == null ? {} : { "snet-nva-mgmt" = var.cidrs.nva_mgmt },
   )
 
-  # NSG rules per NVA subnet (spec v1.5: NSGs on all hub subnets that allow one).
+  # NSG rules per NVA subnet (spec v1.5+: NSGs on all hub subnets that allow one).
   nsg_rules = {
     "snet-nva-untrust" = [
       { name = "allow-ike", priority = 100, protocol = "Udp", ports = ["500", "4500"], source = "Internet" },
@@ -102,6 +102,16 @@ resource "azurerm_subnet" "dns" {
       actions = ["Microsoft.Network/virtualNetworks/subnets/join/action"]
     }
   }
+}
+
+resource "azurerm_subnet" "extra" {
+  for_each                          = var.extra_subnets
+  name                              = each.key
+  resource_group_name               = var.resource_group_name
+  virtual_network_name              = azurerm_virtual_network.hub.name
+  address_prefixes                  = [each.value.cidr]
+  private_endpoint_network_policies = each.value.private_endpoints ? "RouteTableEnabled" : "Disabled"
+  default_outbound_access_enabled   = false
 }
 
 # ---------------------------------------------------------------- NSGs
@@ -225,6 +235,7 @@ module "fortigate" {
   route_server_peer_ips   = var.enable_route_server ? tolist(azurerm_route_server.this[0].virtual_router_ips) : []
   bgp_advertised_prefixes = var.fortigate.bgp_advertised_prefixes
   lab_allow_spoke_egress  = var.fortigate.lab_allow_spoke_egress
+  syslog_server           = var.fortigate.syslog_server
   tags                    = var.tags
 
   depends_on = [azurerm_subnet_network_security_group_association.nva]
@@ -269,7 +280,7 @@ resource "azurerm_virtual_network_gateway" "er" {
   depends_on = [azurerm_route_server.this]
 }
 
-# GatewaySubnet UDR (spec v1.5): HQ traffic arriving on ExpressRoute must
+# GatewaySubnet UDR (spec v1.5+): HQ traffic arriving on ExpressRoute must
 # go through Pair A instead of the built-in peering routes. Never 0.0.0.0/0.
 resource "azurerm_route_table" "gateway" {
   count                         = var.cidrs.gateway != null && length(var.gateway_udr_prefixes) > 0 ? 1 : 0

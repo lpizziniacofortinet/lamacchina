@@ -14,6 +14,8 @@ output "pu_hub" {
     pair_b_ilb       = module.hub_pu.nva_ilb_ip
     pair_b_public_ip = module.hub_pu.nva_public_ip
     dns_inbound_ip   = module.hub_pu.dns_inbound_ip
+    log_collector_ip = module.pu_logging.collector_ip
+    log_workspace_id = module.pu_logging.workspace_id
   }
 }
 
@@ -42,5 +44,10 @@ output "fortigate_admin_passwords" {
     pair_a = module.hub_team.fortigate_admin_password
     pair_b = module.hub_pu.fortigate_admin_password
   }
+  sensitive = true
+}
+
+output "pu_log_collector_ssh_key" {
+  value     = module.pu_logging.collector_ssh_private_key
   sensitive = true
 }

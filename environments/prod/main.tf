@@ -1,4 +1,4 @@
-# PROD: spec v1.5 as written, one subscription per role (spec 6.1).
+# PROD: spec v1.6 as written, one subscription per role (spec 6.1).
 # Deploying this costs several thousand EUR per month before any race
 # traffic. Race-weekend scaling (spec 10.3) is done by pipelines, so the
 # capacities below are the Mon-Thu idle baseline.
@@ -27,6 +27,12 @@ variable "admin_object_id" {
 variable "hq_dns_servers" {
   description = "Blue Boar HQ AD/DNS servers for *.blueboar.local forwarding."
   type        = list(string)
+}
+
+variable "soc_principal_ids" {
+  description = "Team SOC group(s) that read law-bb-pu-weu from Sentinel (cross-workspace)."
+  type        = list(string)
+  default     = []
 }
 
 variable "pu_supplier_dns" {
@@ -106,7 +112,7 @@ module "la_macchina" {
   }
 
   pu_hub = {
-    enable_bastion       = true # review fix: break-glass path to Pair B management
+    enable_bastion       = true # v1.6: PU Bastion Standard, break-glass to Pair B
     bastion_sku          = "Standard"
     dns_forwarding_rules = var.pu_supplier_dns
   }
@@ -122,8 +128,9 @@ module "la_macchina" {
 
   fortigate_pu = {
     instance_count = 2
-    # Spec says Standard_F4s_v2, but that size allows only 2 NICs and Pair B
-    # uses 4 (untrust, trust, sync, mgmt). F8s_v2 is the smallest Fsv2 with 4.
+    # Spec v1.6 still says Standard_F4s_v2, but that size allows only 2 NICs
+    # and Pair B uses 4 (untrust, trust, sync, mgmt). F8s_v2 is the smallest
+    # Fsv2 size with 4.
     vm_size                  = "Standard_F8s_v2"
     dedicated_sync_mgmt_nics = true
     accelerated_networking   = true
@@ -168,6 +175,8 @@ module "la_macchina" {
 
   enable_batch = true
   enable_avd   = true
+
+  pu_log_reader_principal_ids = var.soc_principal_ids
 
   management = {
     enable_sentinel   = true

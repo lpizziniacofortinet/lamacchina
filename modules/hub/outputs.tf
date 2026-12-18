@@ -37,3 +37,20 @@ output "gateway_id" {
   description = "Used for depends_on in spoke peerings that set use_remote_gateways."
   value       = var.enable_expressroute_gateway ? azurerm_virtual_network_gateway.er[0].id : null
 }
+
+output "resource_group_name" {
+  value = var.resource_group_name
+}
+
+output "extra_subnet_ids" {
+  value = { for k, s in azurerm_subnet.extra : k => s.id }
+}
+
+output "subnet_cidrs" {
+  description = "CIDRs of the NVA and Bastion subnets, used for NSG rules elsewhere."
+  value = {
+    nva_trust = var.cidrs.nva_trust
+    nva_mgmt  = var.cidrs.nva_mgmt
+    bastion   = var.cidrs.bastion
+  }
+}

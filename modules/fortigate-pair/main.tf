@@ -165,6 +165,7 @@ resource "azurerm_linux_virtual_machine" "fgt" {
     route_server_peer_ips = var.route_server_peer_ips
     advertised            = var.bgp_advertised_prefixes
     lab_egress            = var.lab_allow_spoke_egress
+    syslog_server         = var.syslog_server
   }))
 
   depends_on = [azurerm_marketplace_agreement.fortigate]

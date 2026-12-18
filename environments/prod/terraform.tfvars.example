@@ -11,4 +11,7 @@ admin_object_id                 = "00000000-0000-0000-0000-000000000000"
 
 hq_dns_servers = ["10.20.0.10", "10.20.0.11"]
 
+# Team SOC group that queries law-bb-pu-weu from Sentinel
+soc_principal_ids = ["00000000-0000-0000-0000-000000000000"]
+
 # pu_supplier_dns = { "valkyrie.local." = ["10.30.0.10"] }

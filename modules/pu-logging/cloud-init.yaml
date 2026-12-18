@@ -1,0 +1,32 @@
+#cloud-config
+# PU log collector: rsyslog listens on TCP 6514 with TLS (gtls) for Pair B,
+# and the Azure Monitor Agent (installed as a VM extension) picks the
+# messages up from the local rsyslog and ships them through AMPLS.
+#
+# The certificate generated here is self-signed so the lab works out of the
+# box. For prod, replace it with one issued by the internal PKI (spec 5.2)
+# and import the CA on Pair B.
+
+package_update: true
+packages:
+  - rsyslog-gnutls
+
+write_files:
+  - path: /etc/rsyslog.d/10-fortigate-tls.conf
+    permissions: "0644"
+    content: |
+      global(
+        DefaultNetstreamDriver="gtls"
+        DefaultNetstreamDriverCAFile="/etc/rsyslog-tls/cert.pem"
+        DefaultNetstreamDriverCertFile="/etc/rsyslog-tls/cert.pem"
+        DefaultNetstreamDriverKeyFile="/etc/rsyslog-tls/key.pem"
+      )
+      module(load="imtcp" StreamDriver.Name="gtls" StreamDriver.Mode="1" StreamDriver.AuthMode="anon")
+      input(type="imtcp" port="6514")
+
+runcmd:
+  - mkdir -p /etc/rsyslog-tls
+  - openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -days 365 -subj "/CN=pu-log-collector" -keyout /etc/rsyslog-tls/key.pem -out /etc/rsyslog-tls/cert.pem
+  - chown -R syslog:adm /etc/rsyslog-tls
+  - chmod 640 /etc/rsyslog-tls/key.pem
+  - systemctl restart rsyslog

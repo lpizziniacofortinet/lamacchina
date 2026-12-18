@@ -132,3 +132,9 @@ variable "accelerated_networking" {
   type        = bool
   default     = true
 }
+
+variable "syslog_server" {
+  description = "Syslog collector reached over TCP 6514 with TLS (spec v1.6 FW-11b: PU log collector 10.100.53.4). Empty = none."
+  type        = string
+  default     = ""
+}
