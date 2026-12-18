@@ -39,6 +39,7 @@ modules/
   governance/       management groups + policy definitions/assignments
 docs/
   architecture.md           architecture explained, with diagrams
+  fortigate-config.md       FortiOS config pushed via cloud-init (IPsec, BGP, policies)
   implementation-notes.md   where the code differs from the spec, and why
   diagrams/                 diagram sources (Python `diagrams`, Azure icons)
   images/                   rendered diagrams
@@ -80,10 +81,12 @@ terraform destroy
 ```
 
 Notes:
-- The lab FortiGates get a permissive bootstrap policy (`lab_allow_spoke_egress`)
-  so AKS can reach its control plane through Pair A. Prod has no such policy:
-  firewall policies, IPsec tunnels and SNAT toward Private Endpoints are
-  day-1 FortiOS config, planned as a separate `fortios` stage.
+- Both FortiGate pairs boot with their full FortiOS config (IPsec, BGP,
+  policy matrix FW-01…FW-98, SNAT toward Private Endpoints) through
+  cloud-init. See [docs/fortigate-config.md](docs/fortigate-config.md).
+- The lab uses a generated IPsec PSK (`terraform output -raw ipsec_psk`) and
+  adds two catch-all policies after the real ones, so AKS can reach its
+  control plane while you test. Prod uses certificate authentication.
 - Marketplace terms for the FortiGate image are accepted once per subscription
   (Pair A does it in the lab; both pairs do it in prod).
 - The FortiGate admin password and the log collector SSH key are generated and
@@ -105,8 +108,8 @@ policies).
 
 ## Not implemented yet
 
-- FortiOS day-1 config (`fortios` provider): IPsec to trackside/HQ/PU HQ,
-  firewall policy matrix FW-01…FW-99, SNAT toward Private Endpoints
+- Ongoing FortiOS changes after first boot (`fortios` provider or FortiManager);
+  the trackside FortiGate 200G config
 - Sentinel analytics rules (e.g. the FW-98 P1 cross-workspace rule)
 - Internal-PKI certificate for the log collector (a self-signed one is generated)
 - Customer-managed keys, including cross-tenant CMK for the PU domain

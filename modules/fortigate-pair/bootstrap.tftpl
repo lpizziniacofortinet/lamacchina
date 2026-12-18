@@ -1,3 +1,5 @@
+# Day-0 FortiOS bootstrap, rendered by Terraform into custom_data.
+# LAB policies 900/901 come last, after the real policy set (FW-98 first).
 config system global
     set hostname ${hostname}
     set admintimeout 30
@@ -97,9 +99,10 @@ config router bgp
     end
 %{ endif ~}
 end
+${extra_config}
 %{ if lab_egress ~}
 config firewall policy
-    edit 1
+    edit 900
         set name "LAB-spoke-egress"
         set srcintf "port2"
         set dstintf "port1"
@@ -111,7 +114,7 @@ config firewall policy
         set nat enable
         set logtraffic all
     next
-    edit 2
+    edit 901
         set name "LAB-east-west"
         set srcintf "port2"
         set dstintf "port2"

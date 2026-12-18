@@ -1,10 +1,11 @@
 # FortiGate-VM pair behind an External LB (IPsec, UDP 500/4500) and an
 # Internal LB with HA Ports (next hop for spoke UDRs). Spec section 6.3.
 #
-# Only a day-0 bootstrap is pushed through custom_data (interfaces, static
-# routes, FGSP peering, BGP to Route Server). Firewall policies, IPsec
-# tunnels and SNAT toward Private Endpoints are day-1 config, meant for the
-# fortios provider in a later stage.
+# custom_data carries the full FortiOS config: a generic day-0 bootstrap
+# (interfaces, static routes, FGSP, base BGP, syslog) plus the pair-specific
+# day-1 config passed in extra_config (addresses, IPsec, BGP policy,
+# firewall policies). Later changes are meant for the fortios provider:
+# cloud-init only runs at first boot.
 
 terraform {
   required_providers {
@@ -21,6 +22,36 @@ locals {
   instances = { for i in range(var.instance_count) : tostring(i) => i }
 
   trust_gw = cidrhost(var.subnets.trust_cidr, 1)
+
+  # Full FortiOS config per instance: day-0 bootstrap + day-1 extra_config.
+  # Comment lines are removed so FortiOS only receives CLI commands.
+  fortios_config = {
+    for k, i in local.instances : k => join("\n", [
+      for line in split("\n", templatefile("${path.module}/bootstrap.tftpl", {
+        hostname   = "${var.name}-${i + 1}"
+        trust_ip   = var.private_ips.trust[i]
+        trust_mask = cidrnetmask(var.subnets.trust_cidr)
+        trust_gw   = local.trust_gw
+        dedicated  = var.dedicated_sync_mgmt_nics
+        sync_ip    = var.dedicated_sync_mgmt_nics ? var.private_ips.sync[i] : ""
+        sync_mask  = var.dedicated_sync_mgmt_nics ? cidrnetmask(var.subnets.sync_cidr) : ""
+        mgmt_ip    = var.dedicated_sync_mgmt_nics ? var.private_ips.mgmt[i] : ""
+        mgmt_mask  = var.dedicated_sync_mgmt_nics ? cidrnetmask(var.subnets.mgmt_cidr) : ""
+        member_id  = i + 1
+        # FGSP peer: the other instance's sync IP (or trust IP when there is no sync NIC).
+        peer_sync_ip = var.instance_count == 2 ? (
+          var.dedicated_sync_mgmt_nics ? var.private_ips.sync[1 - i] : var.private_ips.trust[1 - i]
+        ) : ""
+        internal_cidrs        = var.internal_cidrs
+        bgp_asn               = var.bgp_asn
+        route_server_peer_ips = var.route_server_peer_ips
+        advertised            = var.bgp_advertised_prefixes
+        lab_egress            = var.lab_allow_spoke_egress
+        syslog_server         = var.syslog_server
+        extra_config          = var.extra_config
+      })) : line if !startswith(trimspace(line), "#")
+    ])
+  }
 }
 
 resource "azurerm_marketplace_agreement" "fortigate" {
@@ -145,28 +176,7 @@ resource "azurerm_linux_virtual_machine" "fgt" {
 
   boot_diagnostics {}
 
-  custom_data = base64encode(templatefile("${path.module}/bootstrap.tftpl", {
-    hostname   = "${var.name}-${each.value + 1}"
-    trust_ip   = var.private_ips.trust[each.value]
-    trust_mask = cidrnetmask(var.subnets.trust_cidr)
-    trust_gw   = local.trust_gw
-    dedicated  = var.dedicated_sync_mgmt_nics
-    sync_ip    = var.dedicated_sync_mgmt_nics ? var.private_ips.sync[each.value] : ""
-    sync_mask  = var.dedicated_sync_mgmt_nics ? cidrnetmask(var.subnets.sync_cidr) : ""
-    mgmt_ip    = var.dedicated_sync_mgmt_nics ? var.private_ips.mgmt[each.value] : ""
-    mgmt_mask  = var.dedicated_sync_mgmt_nics ? cidrnetmask(var.subnets.mgmt_cidr) : ""
-    member_id  = each.value + 1
-    # FGSP peer: the other instance's sync IP (or trust IP when there is no sync NIC).
-    peer_sync_ip = var.instance_count == 2 ? (
-      var.dedicated_sync_mgmt_nics ? var.private_ips.sync[1 - each.value] : var.private_ips.trust[1 - each.value]
-    ) : ""
-    internal_cidrs        = var.internal_cidrs
-    bgp_asn               = var.bgp_asn
-    route_server_peer_ips = var.route_server_peer_ips
-    advertised            = var.bgp_advertised_prefixes
-    lab_egress            = var.lab_allow_spoke_egress
-    syslog_server         = var.syslog_server
-  }))
+  custom_data = base64encode(local.fortios_config[each.key])
 
   depends_on = [azurerm_marketplace_agreement.fortigate]
 }

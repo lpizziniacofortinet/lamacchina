@@ -118,6 +118,12 @@ module "la_macchina" {
   enable_batch = false
   enable_avd   = true # control-plane objects only, no session hosts yet
 
+  # IPsec with a generated PSK (terraform output -raw ipsec_psk). Set the
+  # peer IPs to bring up the HQ / PU HQ test tunnels.
+  fortios = {
+    ipsec_auth = "psk"
+  }
+
   management = {
     enable_sentinel   = false
     retention_in_days = 30
@@ -132,6 +138,16 @@ output "la_macchina" {
     chassis_kafka_bootstrap = module.la_macchina.chassis_kafka_bootstrap
     pu_kafka_bootstrap      = module.la_macchina.pu_kafka_bootstrap
   }
+}
+
+output "ipsec_psk" {
+  value     = module.la_macchina.ipsec_psk
+  sensitive = true
+}
+
+output "fortigate_configs" {
+  value     = module.la_macchina.fortigate_configs
+  sensitive = true
 }
 
 output "fortigate_admin_passwords" {

@@ -133,6 +133,13 @@ variable "accelerated_networking" {
   default     = true
 }
 
+variable "extra_config" {
+  description = "Day-1 FortiOS CLI appended to the bootstrap (addresses, IPsec, BGP policy, firewall policies). Lines starting with # are stripped."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 variable "syslog_server" {
   description = "Syslog collector reached over TCP 6514 with TLS (spec v1.6 FW-11b: PU log collector 10.100.53.4). Empty = none."
   type        = string

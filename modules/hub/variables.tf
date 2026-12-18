@@ -103,6 +103,7 @@ variable "fortigate" {
     internal_cidrs           = list(string)
     lab_allow_spoke_egress   = bool
     syslog_server            = optional(string, "")
+    extra_config             = optional(string, "")
   })
 }
 

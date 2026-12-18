@@ -1,0 +1,503 @@
+# =====================================================================
+# Pair A — Team hub (vnet-bb-hub-weu), ASN 65100
+# Day-1 FortiOS config appended to the day-0 bootstrap (interfaces,
+# static routes, FGSP, base BGP). Implements spec v1.6 sections 3.3,
+# 5.2 and 6.5 for the Team domain.
+# Rendered by Terraform from modules/stack; comment lines are stripped.
+# =====================================================================
+
+config log setting
+    set fwpolicy-implicit-log enable
+end
+
+# ------------------------------------------------------------ Addresses
+config firewall address
+    edit "TRK-CHASSIS"
+        set subnet 10.10.10.0 255.255.255.0
+    next
+    edit "TRK-CH-BROKER"
+        set subnet 10.10.10.20 255.255.255.255
+    next
+    edit "HQ"
+        set subnet 10.20.0.0 255.255.0.0
+    next
+    edit "TEAM-HUB"
+        set subnet 10.100.0.0 255.255.252.0
+    next
+    edit "TEAM-DNS"
+        set subnet 10.100.1.68 255.255.255.255
+    next
+    edit "SPOKE1"
+        set subnet 10.100.16.0 255.255.240.0
+    next
+    edit "SPOKE1-PE"
+        set subnet 10.100.16.0 255.255.255.0
+    next
+    edit "SPOKE2"
+        set subnet 10.100.32.0 255.255.240.0
+    next
+    edit "SPOKE2-AKS-ILB"
+        set subnet 10.100.36.0 255.255.255.0
+    next
+    edit "SPOKE2-PE"
+        set subnet 10.100.41.0 255.255.255.0
+    next
+    edit "PU-TRACKSIDE"
+        set subnet 10.10.20.0 255.255.255.0
+    next
+    edit "PU-SPOKE3"
+        set subnet 10.100.48.0 255.255.252.0
+    next
+    edit "PU-HUB"
+        set subnet 10.100.52.0 255.255.254.0
+    next
+    edit "PU-SUPPLIER-HQ"
+        set subnet 10.30.0.0 255.255.240.0
+    next
+    # FW-12: control-plane FQDNs for AKS, Batch and Azure ML nodes
+    edit "fqdn-aks-hcp"
+        set type fqdn
+        set fqdn "*.hcp.${location}.azmk8s.io"
+    next
+    edit "fqdn-mcr"
+        set type fqdn
+        set fqdn "mcr.microsoft.com"
+    next
+    edit "fqdn-mcr-data"
+        set type fqdn
+        set fqdn "*.data.mcr.microsoft.com"
+    next
+    edit "fqdn-arm"
+        set type fqdn
+        set fqdn "management.azure.com"
+    next
+    edit "fqdn-entra"
+        set type fqdn
+        set fqdn "login.microsoftonline.com"
+    next
+    edit "fqdn-ms-packages"
+        set type fqdn
+        set fqdn "packages.microsoft.com"
+    next
+    edit "fqdn-aks-mirror"
+        set type fqdn
+        set fqdn "acs-mirror.azureedge.net"
+    next
+    edit "fqdn-batch"
+        set type fqdn
+        set fqdn "*.batch.azure.com"
+    next
+    edit "fqdn-ntp-ubuntu"
+        set type fqdn
+        set fqdn "ntp.ubuntu.com"
+    next
+end
+
+config firewall addrgrp
+    edit "PU-ZONES"
+        set member "PU-TRACKSIDE" "PU-SPOKE3" "PU-HUB" "PU-SUPPLIER-HQ"
+    next
+    edit "TEAM-INTERNAL-SRC"
+        set member "TRK-CHASSIS" "HQ" "SPOKE1" "SPOKE2"
+    next
+    edit "AZURE-CONTROL-PLANE"
+        set member "fqdn-aks-hcp" "fqdn-mcr" "fqdn-mcr-data" "fqdn-arm" "fqdn-entra" "fqdn-ms-packages" "fqdn-aks-mirror" "fqdn-batch" "fqdn-ntp-ubuntu"
+    next
+end
+
+# ------------------------------------------------------------ Services
+config firewall service custom
+    edit "KAFKA-TLS"
+        set tcp-portrange 9093
+    next
+    edit "AMQPS"
+        set tcp-portrange 5671
+    next
+    edit "MSSQL-TDS"
+        set tcp-portrange 1433
+    next
+    edit "SYSLOG-TLS"
+        set tcp-portrange 6514
+    next
+end
+
+%{ if auth == "cert" ~}
+# ------------------------------------------------------------ PKI (prod)
+# Import first: local certificate "${local_cert}" and CA "${peer_ca}"
+# (internal PKI, ECDSA P-384), e.g. from Key Vault during day-1.
+config user peer
+    edit "trackside-peers"
+        set ca "${peer_ca}"
+    next
+end
+%{ endif ~}
+
+# ------------------------------------------------------------ IPsec (spec 5.2)
+# PQC (RFC 9370): once the FortiOS 7.6 build in use supports ML-KEM,
+# add the extra key exchange to each phase1 (see docs/fortigate-config.md).
+config vpn ipsec phase1-interface
+    edit "trk-ch"
+        set type dynamic
+        set interface "port1"
+        set ike-version 2
+        set net-device disable
+        set mode-cfg enable
+        set ipv4-start-ip 169.254.21.2
+        set ipv4-end-ip 169.254.21.250
+        set ipv4-netmask 255.255.255.0
+        set add-route disable
+        set proposal aes256gcm-prfsha384
+        set dhgrp 21 20
+        set keylife 28800
+        set dpd on-idle
+        set dpd-retrycount 3
+        set dpd-retryinterval 3
+        set nattraversal enable
+%{ if auth == "cert" ~}
+        set authmethod signature
+        set certificate "${local_cert}"
+        set peertype peer
+        set peer "trackside-peers"
+%{ else ~}
+        set authmethod psk
+        set peertype any
+        set psksecret "${psk}"
+%{ endif ~}
+    next
+%{ if hq_peer_ip != "" ~}
+    edit "hq-bkp"
+        set type static
+        set interface "port1"
+        set ike-version 2
+        set remote-gw ${hq_peer_ip}
+        set proposal aes256gcm-prfsha384
+        set dhgrp 21 20
+        set keylife 28800
+        set dpd on-idle
+        set dpd-retrycount 3
+        set dpd-retryinterval 3
+        set nattraversal enable
+%{ if auth == "cert" ~}
+        set authmethod signature
+        set certificate "${local_cert}"
+        set peertype peer
+        set peer "trackside-peers"
+%{ else ~}
+        set authmethod psk
+        set psksecret "${psk}"
+%{ endif ~}
+    next
+%{ endif ~}
+end
+
+config vpn ipsec phase2-interface
+    edit "trk-ch-p2"
+        set phase1name "trk-ch"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 21 20
+        set replay enable
+        set keylife-type both
+        set keylifeseconds 3600
+        set keylifekbs 52428800
+    next
+%{ if hq_peer_ip != "" ~}
+    edit "hq-bkp-p2"
+        set phase1name "hq-bkp"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 21 20
+        set replay enable
+        set auto-negotiate enable
+        set keylife-type both
+        set keylifeseconds 3600
+        set keylifekbs 52428800
+    next
+%{ endif ~}
+end
+
+config system interface
+    edit "trk-ch"
+        set ip 169.254.21.1 255.255.255.255
+        set remote-ip 169.254.21.254 255.255.255.0
+        set allowaccess ping
+        set mtu-override enable
+        set mtu 1400
+    next
+%{ if hq_peer_ip != "" ~}
+    # HQ backup link-net 169.254.23.0/30, kept outside the trackside
+    # dial-up pool 169.254.21.0/24 so the BGP neighbor-range never matches it.
+    edit "hq-bkp"
+        set ip 169.254.23.1 255.255.255.255
+        set remote-ip 169.254.23.2 255.255.255.252
+        set allowaccess ping
+        set mtu-override enable
+        set mtu 1400
+    next
+%{ endif ~}
+    # SD-WAN SLA target for trackside health checks (spec 5.1)
+    edit "lo-sla"
+        set vdom "root"
+        set type loopback
+        set ip 10.255.0.1 255.255.255.255
+        set allowaccess ping
+    next
+end
+
+# ------------------------------------------------------------ BGP (spec 3.3)
+config router prefix-list
+    edit "pl-trk-ch-in"
+        config rule
+            edit 1
+                set prefix 10.10.10.0 255.255.255.0
+                unset ge
+                unset le
+            next
+        end
+    next
+    edit "pl-hq-in"
+        config rule
+            edit 1
+                set prefix 10.20.0.0 255.255.0.0
+                unset ge
+                set le 24
+            next
+        end
+    next
+    # Towards trackside Chassis and HQ: the spokes + Team DNS resolver only.
+    edit "pl-team-out"
+        config rule
+            edit 1
+                set prefix 10.100.16.0 255.255.240.0
+                unset ge
+                unset le
+            next
+            edit 2
+                set prefix 10.100.32.0 255.255.240.0
+                unset ge
+                unset le
+            next
+            edit 3
+                set prefix 10.100.1.64 255.255.255.240
+                unset ge
+                unset le
+            next
+        end
+    next
+    # Towards Route Server: trackside Chassis only, never 10.10.0.0/16.
+    edit "pl-to-rs"
+        config rule
+            edit 1
+                set prefix 10.10.10.0 255.255.255.0
+                unset ge
+                unset le
+            next
+        end
+    next
+end
+
+config router route-map
+    edit "rm-to-rs"
+        config rule
+            edit 1
+                set match-ip-address "pl-to-rs"
+                set set-ip-nexthop ${ilb_ip}
+            next
+        end
+    next
+    edit "rm-hq-bkp-out"
+        config rule
+            edit 1
+                set match-ip-address "pl-team-out"
+                set set-aspath "65100 65100 65100"
+            next
+        end
+    next
+    edit "rm-hq-bkp-in"
+        config rule
+            edit 1
+                set match-ip-address "pl-hq-in"
+                set set-local-preference 100
+            next
+        end
+    next
+end
+
+config router bgp
+    set network-import-check disable
+    config neighbor
+%{ for ip in rs_peer_ips ~}
+        edit "${ip}"
+            set route-map-out "rm-to-rs"
+        next
+%{ endfor ~}
+%{ if hq_peer_ip != "" ~}
+        edit "169.254.23.2"
+            set remote-as 65020
+            set interface "hq-bkp"
+            set route-map-in "rm-hq-bkp-in"
+            set route-map-out "rm-hq-bkp-out"
+            set bfd enable
+        next
+%{ endif ~}
+    end
+    config neighbor-group
+        edit "trk-ch"
+            set remote-as 65010
+            set interface "trk-ch"
+            set prefix-list-in "pl-trk-ch-in"
+            set prefix-list-out "pl-team-out"
+            set soft-reconfiguration enable
+            set bfd enable
+        next
+    end
+    config neighbor-range
+        edit 1
+            set prefix 169.254.21.0 255.255.255.0
+            set neighbor-group "trk-ch"
+        next
+    end
+    config network
+        edit 101
+            set prefix 10.100.16.0 255.255.240.0
+        next
+        edit 102
+            set prefix 10.100.32.0 255.255.240.0
+        next
+        edit 103
+            set prefix 10.100.1.64 255.255.255.240
+        next
+    end
+end
+
+# ------------------------------------------------------------ Policies (spec 6.5)
+# Order matters: FW-98 first. SNAT ("set nat enable") on every policy whose
+# destination is a Private Endpoint, so replies come back symmetrically.
+config firewall policy
+    edit 1
+        set name "FW-98-deny-from-PU"
+        set srcintf "any"
+        set dstintf "any"
+        set srcaddr "PU-ZONES"
+        set dstaddr "all"
+        set action deny
+        set schedule "always"
+        set service "ALL"
+        set logtraffic all
+    next
+    edit 2
+        set name "FW-98-deny-to-PU"
+        set srcintf "any"
+        set dstintf "any"
+        set srcaddr "all"
+        set dstaddr "PU-ZONES"
+        set action deny
+        set schedule "always"
+        set service "ALL"
+        set logtraffic all
+    next
+    edit 3
+        set name "SLA-probe"
+        set srcintf "trk-ch"
+        set dstintf "lo-sla"
+        set srcaddr "TRK-CHASSIS"
+        set dstaddr "all"
+        set action accept
+        set schedule "always"
+        set service "PING"
+    next
+    edit 10
+        set name "FW-01-trackside-kafka"
+        set srcintf "trk-ch"
+        set dstintf "port2"
+        set srcaddr "TRK-CH-BROKER"
+        set dstaddr "SPOKE1-PE"
+        set action accept
+        set schedule "always"
+        set service "KAFKA-TLS"
+        set nat enable
+        set tcp-mss-sender 1360
+        set tcp-mss-receiver 1360
+        set logtraffic all
+    next
+    edit 11
+        set name "FW-02-trackside-servicebus"
+        set srcintf "trk-ch"
+        set dstintf "port2"
+        set srcaddr "TRK-CH-BROKER"
+        set dstaddr "SPOKE1-PE"
+        set action accept
+        set schedule "always"
+        set service "AMQPS"
+        set nat enable
+        set tcp-mss-sender 1360
+        set tcp-mss-receiver 1360
+        set logtraffic all
+    next
+    edit 12
+        set name "FW-03a-dashboards-to-PE"
+        set srcintf "trk-ch" ${hq_peer_ip != "" ? "\"hq-bkp\" " : ""}"port2"
+        set dstintf "port2"
+        set srcaddr "TRK-CHASSIS" "HQ"
+        set dstaddr "SPOKE1-PE"
+        set action accept
+        set schedule "always"
+        set service "HTTPS" "MSSQL-TDS"
+        set nat enable
+        set tcp-mss-sender 1360
+        set tcp-mss-receiver 1360
+        set logtraffic all
+    next
+    edit 13
+        set name "FW-03b-dashboards-to-AKS"
+        set srcintf "trk-ch" ${hq_peer_ip != "" ? "\"hq-bkp\" " : ""}"port2"
+        set dstintf "port2"
+        set srcaddr "TRK-CHASSIS" "HQ"
+        set dstaddr "SPOKE2-AKS-ILB"
+        set action accept
+        set schedule "always"
+        set service "HTTPS"
+        set tcp-mss-sender 1360
+        set tcp-mss-receiver 1360
+        set logtraffic all
+    next
+    edit 14
+        set name "FW-04-compute-to-data"
+        set srcintf "port2"
+        set dstintf "port2"
+        set srcaddr "SPOKE2"
+        set dstaddr "SPOKE1-PE"
+        set action accept
+        set schedule "always"
+        set service "HTTPS" "MSSQL-TDS" "AMQPS" "KAFKA-TLS"
+        set nat enable
+        set logtraffic all
+    next
+    edit 15
+        set name "FW-10-team-dns"
+        set srcintf "trk-ch" ${hq_peer_ip != "" ? "\"hq-bkp\" " : ""}"port2"
+        set dstintf "port2"
+        set srcaddr "TEAM-INTERNAL-SRC"
+        set dstaddr "TEAM-DNS"
+        set action accept
+        set schedule "always"
+        set service "DNS"
+        set nat enable
+        set logtraffic all
+    next
+    edit 16
+        set name "FW-12-compute-control-plane"
+        set srcintf "port2"
+        set dstintf "port1"
+        set srcaddr "SPOKE2"
+        set dstaddr "AZURE-CONTROL-PLANE"
+        set action accept
+        set schedule "always"
+        set service "HTTPS" "NTP"
+        set nat enable
+        set logtraffic all
+    next
+    # FW-11a (Team FortiAnalyzer / Sentinel AMA): add once FortiAnalyzer
+    # exists; see docs/fortigate-config.md. FW-99 is the implicit deny,
+    # logged via "fwpolicy-implicit-log".
+end

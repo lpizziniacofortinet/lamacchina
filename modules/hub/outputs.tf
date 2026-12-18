@@ -21,6 +21,11 @@ output "fortigate_admin_password" {
   sensitive = true
 }
 
+output "fortigate_rendered_config" {
+  value     = module.fortigate.rendered_config
+  sensitive = true
+}
+
 output "dns_inbound_ip" {
   value = var.dns_inbound_ip
 }

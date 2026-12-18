@@ -236,6 +236,7 @@ module "fortigate" {
   bgp_advertised_prefixes = var.fortigate.bgp_advertised_prefixes
   lab_allow_spoke_egress  = var.fortigate.lab_allow_spoke_egress
   syslog_server           = var.fortigate.syslog_server
+  extra_config            = var.fortigate.extra_config
   tags                    = var.tags
 
   depends_on = [azurerm_subnet_network_security_group_association.nva]

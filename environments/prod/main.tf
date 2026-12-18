@@ -29,6 +29,18 @@ variable "hq_dns_servers" {
   type        = list(string)
 }
 
+variable "hq_ipsec_peer_ip" {
+  description = "Public IP of the Blue Boar HQ FortiGate for the IPsec backup to Pair A."
+  type        = string
+  default     = ""
+}
+
+variable "pu_hq_ipsec_peer_ip" {
+  description = "Public IP of the PU supplier HQ gateway (IPsec to Pair B)."
+  type        = string
+  default     = ""
+}
+
 variable "soc_principal_ids" {
   description = "Team SOC group(s) that read law-bb-pu-weu from Sentinel (cross-workspace)."
   type        = list(string)
@@ -178,6 +190,15 @@ module "la_macchina" {
 
   pu_log_reader_principal_ids = var.soc_principal_ids
 
+  # Certificate-based IPsec (spec 5.2: no PSKs in production). Import the
+  # local certificates and the internal CA on the FortiGates before the
+  # tunnels can come up (see docs/fortigate-config.md).
+  fortios = {
+    ipsec_auth          = "cert"
+    hq_ipsec_peer_ip    = var.hq_ipsec_peer_ip
+    pu_hq_ipsec_peer_ip = var.pu_hq_ipsec_peer_ip
+  }
+
   management = {
     enable_sentinel   = true
     retention_in_days = 90
@@ -194,6 +215,11 @@ output "la_macchina" {
     adx_chassis_uri         = module.la_macchina.adx_chassis_uri
     adx_pu_uri              = module.la_macchina.adx_pu_uri
   }
+}
+
+output "fortigate_configs" {
+  value     = module.la_macchina.fortigate_configs
+  sensitive = true
 }
 
 output "fortigate_admin_passwords" {

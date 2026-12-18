@@ -39,6 +39,21 @@ output "aks_oidc_issuer_url" {
   value = module.aks.aks_oidc_issuer_url
 }
 
+output "ipsec_psk" {
+  description = "Lab only: pre-shared key for trackside / HQ test tunnels (ipsec_auth = psk)."
+  value       = random_password.ipsec_psk.result
+  sensitive   = true
+}
+
+output "fortigate_configs" {
+  description = "Rendered FortiOS config of Pair A and Pair B, instance 1."
+  value = {
+    pair_a = module.hub_team.fortigate_rendered_config
+    pair_b = module.hub_pu.fortigate_rendered_config
+  }
+  sensitive = true
+}
+
 output "fortigate_admin_passwords" {
   value = {
     pair_a = module.hub_team.fortigate_admin_password

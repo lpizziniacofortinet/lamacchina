@@ -13,7 +13,7 @@ Where the Terraform differs from BBR-ARCH-TEL-2026-001 v1.6, and why.
    and Pair B's External LB and the PU Bastion need public IPs. The code
    assigns the policy to the spoke resource groups instead of subscriptions.
 
-3. **FGSP syntax in Appendix D.** `config system cluster-sync` is the older
+3. **FGSP syntax in Appendix D (still in v1.6).** `config system cluster-sync` is the older
    FortiOS syntax. Recent releases (7.2+) configure FGSP with
    `config system standalone-cluster` / `config cluster-peer`, which the
    bootstrap template uses. Check against the FortiOS version you deploy.
@@ -40,6 +40,11 @@ Where the Terraform differs from BBR-ARCH-TEL-2026-001 v1.6, and why.
 8. **Azure Lighthouse is not needed** for Sentinel cross-workspace queries:
    both workspaces are in the same tenant, so the code grants
    Log Analytics Reader on `law-bb-pu-weu` to the SOC principals you pass in.
+
+9. **Link-nets for the static tunnels.** The spec puts all Chassis tunnels in
+   169.254.21.0/24 and PU tunnels in 169.254.22.0/24. The dial-up tunnels use
+   those pools; the HQ backup (169.254.23.0/30) and PU HQ (169.254.24.0/30)
+   tunnels get their own /30s so the BGP neighbor-ranges never match them.
 
 ## Choices made in the code
 

@@ -1,0 +1,448 @@
+# =====================================================================
+# Pair B — PU hub (vnet-bb-pu-hub-weu), ASN 65101, no Route Server
+# Day-1 FortiOS config appended to the day-0 bootstrap. Implements spec
+# v1.6 sections 3.3, 5.2, 6.4 and 6.5 for the PU domain.
+# Rendered by Terraform from modules/stack; comment lines are stripped.
+# =====================================================================
+
+config log setting
+    set fwpolicy-implicit-log enable
+end
+
+# ------------------------------------------------------------ Addresses
+config firewall address
+    edit "TRK-PU"
+        set subnet 10.10.20.0 255.255.255.0
+    next
+    edit "TRK-PU-BROKER"
+        set subnet 10.10.20.20 255.255.255.255
+    next
+    edit "PU-SUPPLIER-HQ"
+        set subnet 10.30.0.0 255.255.240.0
+    next
+    edit "PU-PE"
+        set subnet 10.100.48.0 255.255.255.0
+    next
+    edit "PU-AVD"
+        set subnet 10.100.49.0 255.255.255.0
+    next
+    edit "PU-DNS"
+        set subnet 10.100.52.164 255.255.255.255
+    next
+    edit "PU-LOG-COLLECTOR"
+        set subnet 10.100.53.4 255.255.255.255
+    next
+    edit "TEAM-TRACKSIDE"
+        set subnet 10.10.10.0 255.255.255.0
+    next
+    edit "TEAM-BIO"
+        set subnet 10.10.50.0 255.255.255.240
+    next
+    edit "TEAM-HQ"
+        set subnet 10.20.0.0 255.255.0.0
+    next
+    edit "TEAM-HUB"
+        set subnet 10.100.0.0 255.255.252.0
+    next
+    edit "TEAM-SPOKE1"
+        set subnet 10.100.16.0 255.255.240.0
+    next
+    edit "TEAM-SPOKE2"
+        set subnet 10.100.32.0 255.255.240.0
+    next
+    # FW-09: AVD session-host control plane (spec: required URLs only)
+    edit "fqdn-wvd"
+        set type fqdn
+        set fqdn "*.wvd.microsoft.com"
+    next
+    edit "fqdn-entra"
+        set type fqdn
+        set fqdn "login.microsoftonline.com"
+    next
+    edit "fqdn-arm"
+        set type fqdn
+        set fqdn "management.azure.com"
+    next
+    edit "fqdn-azure-monitor-gcs"
+        set type fqdn
+        set fqdn "gcs.prod.monitoring.core.windows.net"
+    next
+    edit "fqdn-kms"
+        set type fqdn
+        set fqdn "azkms.core.windows.net"
+    next
+    # Log collector egress (packages; AMA itself goes through AMPLS)
+    edit "fqdn-ubuntu-archive"
+        set type fqdn
+        set fqdn "azure.archive.ubuntu.com"
+    next
+    edit "fqdn-ubuntu-security"
+        set type fqdn
+        set fqdn "security.ubuntu.com"
+    next
+end
+
+config firewall addrgrp
+    edit "TEAM-ZONES"
+        set member "TEAM-TRACKSIDE" "TEAM-BIO" "TEAM-HQ" "TEAM-HUB" "TEAM-SPOKE1" "TEAM-SPOKE2"
+    next
+    edit "PU-INTERNAL-SRC"
+        set member "TRK-PU" "PU-SUPPLIER-HQ" "PU-AVD"
+    next
+    edit "AVD-REQUIRED"
+        set member "fqdn-wvd" "fqdn-entra" "fqdn-arm" "fqdn-azure-monitor-gcs" "fqdn-kms"
+    next
+    edit "COLLECTOR-EGRESS"
+        set member "fqdn-ubuntu-archive" "fqdn-ubuntu-security" "fqdn-entra" "fqdn-arm"
+    next
+end
+
+# ------------------------------------------------------------ Services
+config firewall service custom
+    edit "KAFKA-TLS"
+        set tcp-portrange 9093
+    next
+    edit "RDP-SHORTPATH"
+        set udp-portrange 3390
+    next
+    edit "SYSLOG-TLS"
+        set tcp-portrange 6514
+    next
+end
+
+%{ if auth == "cert" ~}
+# ------------------------------------------------------------ PKI (prod)
+# Import first: local certificate "${local_cert}" and CA "${peer_ca}".
+config user peer
+    edit "pu-peers"
+        set ca "${peer_ca}"
+    next
+end
+%{ endif ~}
+
+# ------------------------------------------------------------ IPsec (spec 5.2)
+config vpn ipsec phase1-interface
+    edit "trk-pu"
+        set type dynamic
+        set interface "port1"
+        set ike-version 2
+        set net-device disable
+        set mode-cfg enable
+        set ipv4-start-ip 169.254.22.2
+        set ipv4-end-ip 169.254.22.250
+        set ipv4-netmask 255.255.255.0
+        set add-route disable
+        set proposal aes256gcm-prfsha384
+        set dhgrp 21 20
+        set keylife 28800
+        set dpd on-idle
+        set dpd-retrycount 3
+        set dpd-retryinterval 3
+        set nattraversal enable
+%{ if auth == "cert" ~}
+        set authmethod signature
+        set certificate "${local_cert}"
+        set peertype peer
+        set peer "pu-peers"
+%{ else ~}
+        set authmethod psk
+        set peertype any
+        set psksecret "${psk}"
+%{ endif ~}
+    next
+%{ if pu_hq_peer_ip != "" ~}
+    edit "pu-hq"
+        set type static
+        set interface "port1"
+        set ike-version 2
+        set remote-gw ${pu_hq_peer_ip}
+        set proposal aes256gcm-prfsha384
+        set dhgrp 21 20
+        set keylife 28800
+        set dpd on-idle
+        set dpd-retrycount 3
+        set dpd-retryinterval 3
+        set nattraversal enable
+%{ if auth == "cert" ~}
+        set authmethod signature
+        set certificate "${local_cert}"
+        set peertype peer
+        set peer "pu-peers"
+%{ else ~}
+        set authmethod psk
+        set psksecret "${psk}"
+%{ endif ~}
+    next
+%{ endif ~}
+end
+
+config vpn ipsec phase2-interface
+    edit "trk-pu-p2"
+        set phase1name "trk-pu"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 21 20
+        set replay enable
+        set keylife-type both
+        set keylifeseconds 3600
+        set keylifekbs 52428800
+    next
+%{ if pu_hq_peer_ip != "" ~}
+    edit "pu-hq-p2"
+        set phase1name "pu-hq"
+        set proposal aes256gcm
+        set pfs enable
+        set dhgrp 21 20
+        set replay enable
+        set auto-negotiate enable
+        set keylife-type both
+        set keylifeseconds 3600
+        set keylifekbs 52428800
+    next
+%{ endif ~}
+end
+
+config system interface
+    edit "trk-pu"
+        set ip 169.254.22.1 255.255.255.255
+        set remote-ip 169.254.22.254 255.255.255.0
+        set allowaccess ping
+        set mtu-override enable
+        set mtu 1400
+    next
+%{ if pu_hq_peer_ip != "" ~}
+    # PU HQ link-net 169.254.24.0/30, outside the trackside dial-up pool.
+    edit "pu-hq"
+        set ip 169.254.24.1 255.255.255.255
+        set remote-ip 169.254.24.2 255.255.255.252
+        set allowaccess ping
+        set mtu-override enable
+        set mtu 1400
+    next
+%{ endif ~}
+    edit "lo-sla"
+        set vdom "root"
+        set type loopback
+        set ip 10.255.0.1 255.255.255.255
+        set allowaccess ping
+    next
+end
+
+# ------------------------------------------------------------ BGP (spec 3.3)
+config router prefix-list
+    edit "pl-trk-pu-in"
+        config rule
+            edit 1
+                set prefix 10.10.20.0 255.255.255.0
+                unset ge
+                unset le
+            next
+        end
+    next
+    edit "pl-pu-hq-in"
+        config rule
+            edit 1
+                set prefix 10.30.0.0 255.255.240.0
+                unset ge
+                set le 32
+            next
+        end
+    next
+    # Spoke 3 + PU DNS resolver subnet only — never the whole PU hub /23.
+    edit "pl-pu-out"
+        config rule
+            edit 1
+                set prefix 10.100.48.0 255.255.252.0
+                unset ge
+                unset le
+            next
+            edit 2
+                set prefix 10.100.52.160 255.255.255.240
+                unset ge
+                unset le
+            next
+        end
+    next
+end
+
+config router bgp
+    set network-import-check disable
+    config neighbor
+%{ if pu_hq_peer_ip != "" ~}
+        edit "169.254.24.2"
+            set remote-as 65030
+            set interface "pu-hq"
+            set prefix-list-in "pl-pu-hq-in"
+            set prefix-list-out "pl-pu-out"
+            set maximum-prefix 10
+            set maximum-prefix-threshold 80
+            set soft-reconfiguration enable
+            set bfd enable
+        next
+%{ endif ~}
+    end
+    config neighbor-group
+        edit "trk-pu"
+            set remote-as 65010
+            set interface "trk-pu"
+            set prefix-list-in "pl-trk-pu-in"
+            set prefix-list-out "pl-pu-out"
+            set soft-reconfiguration enable
+            set bfd enable
+        next
+    end
+    config neighbor-range
+        edit 1
+            set prefix 169.254.22.0 255.255.255.0
+            set neighbor-group "trk-pu"
+        next
+    end
+    config network
+        edit 101
+            set prefix 10.100.48.0 255.255.252.0
+        next
+        edit 102
+            set prefix 10.100.52.160 255.255.255.240
+        next
+    end
+end
+
+# ------------------------------------------------------------ Policies (spec 6.5)
+config firewall policy
+    edit 1
+        set name "FW-98-deny-to-Team"
+        set srcintf "any"
+        set dstintf "any"
+        set srcaddr "all"
+        set dstaddr "TEAM-ZONES"
+        set action deny
+        set schedule "always"
+        set service "ALL"
+        set logtraffic all
+    next
+    edit 2
+        set name "FW-98-deny-from-Team"
+        set srcintf "any"
+        set dstintf "any"
+        set srcaddr "TEAM-ZONES"
+        set dstaddr "all"
+        set action deny
+        set schedule "always"
+        set service "ALL"
+        set logtraffic all
+    next
+    edit 3
+        set name "SLA-probe"
+        set srcintf "trk-pu"
+        set dstintf "lo-sla"
+        set srcaddr "TRK-PU"
+        set dstaddr "all"
+        set action accept
+        set schedule "always"
+        set service "PING"
+    next
+    edit 10
+        set name "FW-05-trackside-pu-kafka"
+        set srcintf "trk-pu"
+        set dstintf "port2"
+        set srcaddr "TRK-PU-BROKER"
+        set dstaddr "PU-PE"
+        set action accept
+        set schedule "always"
+        set service "KAFKA-TLS"
+        set nat enable
+        set tcp-mss-sender 1360
+        set tcp-mss-receiver 1360
+        set logtraffic all
+    next
+    edit 11
+        set name "FW-06-trackside-pu-dashboards"
+        set srcintf "trk-pu"
+        set dstintf "port2"
+        set srcaddr "TRK-PU"
+        set dstaddr "PU-PE"
+        set action accept
+        set schedule "always"
+        set service "HTTPS"
+        set nat enable
+        set tcp-mss-sender 1360
+        set tcp-mss-receiver 1360
+        set logtraffic all
+    next
+%{ if pu_hq_peer_ip != "" ~}
+    edit 12
+        set name "FW-07-pu-hq-to-avd"
+        set srcintf "pu-hq"
+        set dstintf "port2"
+        set srcaddr "PU-SUPPLIER-HQ"
+        set dstaddr "PU-PE" "PU-AVD"
+        set action accept
+        set schedule "always"
+        set service "HTTPS" "RDP-SHORTPATH"
+        set nat enable
+        set tcp-mss-sender 1360
+        set tcp-mss-receiver 1360
+        set logtraffic all
+    next
+%{ endif ~}
+    edit 13
+        set name "FW-08-avd-to-pu-data"
+        set srcintf "port2"
+        set dstintf "port2"
+        set srcaddr "PU-AVD"
+        set dstaddr "PU-PE"
+        set action accept
+        set schedule "always"
+        set service "HTTPS"
+        set nat enable
+        set logtraffic all
+    next
+    edit 14
+        set name "FW-09-avd-control-plane"
+        set srcintf "port2"
+        set dstintf "port1"
+        set srcaddr "PU-AVD"
+        set dstaddr "AVD-REQUIRED"
+        set action accept
+        set schedule "always"
+        set service "HTTPS"
+        set nat enable
+        set logtraffic all
+    next
+    edit 15
+        set name "FW-10-pu-dns"
+        set srcintf "trk-pu" ${pu_hq_peer_ip != "" ? "\"pu-hq\" " : ""}"port2"
+        set dstintf "port2"
+        set srcaddr "PU-INTERNAL-SRC"
+        set dstaddr "PU-DNS"
+        set action accept
+        set schedule "always"
+        set service "DNS"
+        set nat enable
+        set logtraffic all
+    next
+    edit 16
+        set name "FW-11b-logs-to-collector"
+        set srcintf "trk-pu" "port2"
+        set dstintf "port2"
+        set srcaddr "TRK-PU" "PU-AVD"
+        set dstaddr "PU-LOG-COLLECTOR"
+        set action accept
+        set schedule "always"
+        set service "SYSLOG-TLS"
+        set nat enable
+        set logtraffic all
+    next
+    edit 17
+        set name "collector-egress"
+        set srcintf "port2"
+        set dstintf "port1"
+        set srcaddr "PU-LOG-COLLECTOR"
+        set dstaddr "COLLECTOR-EGRESS"
+        set action accept
+        set schedule "always"
+        set service "HTTP" "HTTPS"
+        set nat enable
+        set logtraffic all
+    next
+end

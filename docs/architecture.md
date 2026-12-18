@@ -202,7 +202,8 @@ never the whole PU hub.
 | Spec area | Terraform module | Notes |
 |---|---|---|
 | Team hub, PU hub | `modules/hub` (used twice) | Subnets, NSGs, Route Server, ER gateway, Bastion, DNS resolver, GatewaySubnet UDR |
-| FortiGate-VM pairs | `modules/fortigate-pair` | VMs, External LB, ILB HA Ports, day-0 bootstrap (interfaces, routes, FGSP, BGP, syslog) |
+| FortiGate-VM pairs | `modules/fortigate-pair` | VMs, External LB, ILB HA Ports, FortiOS config via cloud-init |
+| FortiOS policy, IPsec, BGP | `modules/stack/fortios/*.tftpl` | Pair A and Pair B day-1 config, see [fortigate-config.md](fortigate-config.md) |
 | Spokes | `modules/spoke-network` | VNet, per-subnet route tables, NSG |
 | Private DNS | `modules/private-dns` | One instance per domain |
 | Data services | `modules/data-platform` | Used for both Chassis and PU |
@@ -214,9 +215,9 @@ never the whole PU hub.
 | Everything together | `modules/stack` | Called by `environments/lab` and `environments/prod` |
 
 **Not deployed by Terraform:** everything trackside (cars, splitter,
-FortiGate 200G, edge servers), the ExpressRoute circuit itself, and the
-FortiOS day-1 configuration (IPsec tunnels, policies FW-01…FW-99, SNAT,
-BGP prefix lists), which belongs in a separate `fortios` stage.
+FortiGate 200G, edge servers) and the ExpressRoute circuit itself. The
+FortiGate-VMs get their full configuration at first boot; later changes
+belong in the `fortios` provider or FortiManager.
 See the README for the full "not yet implemented" list and
 [implementation-notes.md](implementation-notes.md) for deviations from the spec.
 
@@ -228,10 +229,16 @@ See the README for the full "not yet implemented" list and
 cd docs/diagrams
 pip install diagrams cairocffi    # Graphviz `dot` must be installed
 python3 make_car_icon.py icons/race-car.png
+python3 make_ngfw_icon.py icons/ngfw-appliance.png
 python3 architecture.py          # writes docs/images/*.png
 ```
 
+**FortiGate icon:** save the official FortiGate icon from Fortinet's icon
+library as `docs/diagrams/icons/fortigate.png` and rerun `architecture.py`;
+every FortiGate node switches to it automatically. Until then a neutral
+firewall-appliance icon is used.
+
 Azure service icons come from Microsoft's official icon set bundled with
 the `diagrams` library. Trackside equipment has no Azure equivalent and
-uses generic icons; the race car is a simple drawing made by
-`make_car_icon.py`.
+uses generic icons; the race car and the neutral firewall icon are simple
+drawings made by the two `make_*_icon.py` scripts.

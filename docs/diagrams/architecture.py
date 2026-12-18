@@ -5,7 +5,11 @@ Regenerate from this folder:
 
     pip install diagrams          # needs Graphviz (`dot`) on PATH
     python3 make_car_icon.py icons/race-car.png
+    python3 make_ngfw_icon.py icons/ngfw-appliance.png
     python3 architecture.py       # writes ../images/*.png
+
+FortiGate nodes use icons/fortigate.png (official icon, add it yourself)
+when present, otherwise icons/ngfw-appliance.png.
 """
 
 import os
@@ -37,6 +41,17 @@ from diagrams.onprem.queue import Kafka
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "images")
 CAR = os.path.join(HERE, "icons", "race-car.png")
+
+# FortiGate nodes use the official FortiGate icon when it is present
+# (download it from Fortinet's icon library and save it as
+# icons/fortigate.png); otherwise a neutral firewall-appliance icon.
+_FGT_OFFICIAL = os.path.join(HERE, "icons", "fortigate.png")
+_FGT_NEUTRAL = os.path.join(HERE, "icons", "ngfw-appliance.png")
+FGT_ICON = _FGT_OFFICIAL if os.path.exists(_FGT_OFFICIAL) else _FGT_NEUTRAL
+
+
+def FortiGate(label):
+    return Custom(label, FGT_ICON)
 os.makedirs(OUT, exist_ok=True)
 
 TEAM = "#0078D4"   # Team / Chassis domain
@@ -118,7 +133,7 @@ def overview():
                 pu_edge = ArcKubernetes("PU edge (1U)\nRedpanda + forwarder")
             with Cluster("VRF-BIO", graph_attr=cluster_style(BIO, "#F5EEF8")):
                 bio = Server("FIA medical\nArt. 9 enclave")
-            fgt_track = Firewall("FortiGate 200G\nFGCP HA, SD-WAN")
+            fgt_track = FortiGate("FortiGate 200G\nFGCP HA, SD-WAN")
 
         with Cluster("WAN (3 links, IPsec IKEv2)", graph_attr=cluster_style(GREY, "#FAFAFA")):
             wan = Internet("FOM fiber / DIA\nStarlink-5G")
@@ -126,7 +141,7 @@ def overview():
         with Cluster("Microsoft Azure — westeurope", graph_attr=cluster_style(GREY, "#FFFFFF")):
             with Cluster("Team domain", graph_attr=cluster_style(TEAM, "#EEF5FC")):
                 with Cluster('Team hub  10.100.0.0/22', graph_attr=inner(TEAM)):
-                    pair_a = VM("FortiGate-VM\nPair A (FGSP)")
+                    pair_a = FortiGate("FortiGate-VM\nPair A (FGSP)")
                     rs = VirtualRouter("Route Server")
                     ergw = VirtualNetworkGateways("ExpressRoute GW")
                 with Cluster('Spoke 1 — Data  10.100.16.0/20', graph_attr=inner(TEAM)):
@@ -135,7 +150,7 @@ def overview():
                     aks = KubernetesServices("AKS (private)\nBatch, ML")
             with Cluster("PU domain (sub-bb-prod-pu-isolated)", graph_attr=cluster_style(PU, "#FDF3E9")):
                 with Cluster('PU hub  10.100.52.0/23', graph_attr=inner(PU)):
-                    pair_b = VM("FortiGate-VM\nPair B (FGSP)")
+                    pair_b = FortiGate("FortiGate-VM\nPair B (FGSP)")
                 with Cluster('Spoke 3 — PU  10.100.48.0/22', graph_attr=inner(PU)):
                     pu_data = EventHubs("PU Event Hubs\nADX, ADLS, AVD")
             with Cluster("Management", graph_attr=cluster_style(GREY, "#F7F7F7")):
@@ -183,7 +198,7 @@ def team_domain():
         node_attr=NODE,
     ):
         with Cluster("Inbound", graph_attr=cluster_style(GREY, "#FAFAFA")):
-            track = Firewall("Trackside FortiGate\nVRF-CHASSIS")
+            track = FortiGate("Trackside FortiGate\nVRF-CHASSIS")
             hq = Server("Blue Boar HQ\nASN 65020")
             er = ExpressrouteCircuits("ExpressRoute\ncircuit")
 
@@ -192,8 +207,8 @@ def team_domain():
             ergw = VirtualNetworkGateways("ER Gateway\nErGw2AZ")
             gw_rt = RouteTables("GatewaySubnet UDR\nspokes -> .0.196")
             with Cluster('FortiGate-VM Pair A  ASN 65100', graph_attr=inner(TEAM)):
-                fgt1 = VM("FG-1 (AZ1)")
-                fgt2 = VM("FG-2 (AZ2)")
+                fgt1 = FortiGate("FG-1 (AZ1)")
+                fgt2 = FortiGate("FG-2 (AZ2)")
             ilb = LoadBalancers("Internal LB\nHA Ports .0.196")
             rs = VirtualRouter("Route Server\nASN 65515")
             dns = DNSPrivateResolver("DNS Private Resolver\n10.100.1.68")
@@ -243,15 +258,15 @@ def pu_domain():
         node_attr=NODE,
     ):
         with Cluster("PU sources", graph_attr=cluster_style(GREY, "#FAFAFA")):
-            track = Firewall("Trackside FortiGate\nVRF-PU")
+            track = FortiGate("Trackside FortiGate\nVRF-PU")
             pu_hq = Server("PU supplier HQ\nASN 65030")
             engineers = Users("PU engineers\nEntra B2B guests")
 
         with Cluster("PU hub  vnet-bb-pu-hub-weu  10.100.52.0/23  (sub-bb-prod-pu-isolated)", graph_attr=cluster_style(PU, "#FDF3E9")):
             elb = LoadBalancers("External LB\nUDP 500/4500")
             with Cluster('FortiGate-VM Pair B  ASN 65101  (no Route Server)', graph_attr=inner(PU)):
-                fgt1 = VM("PU-FG1")
-                fgt2 = VM("PU-FG2")
+                fgt1 = FortiGate("PU-FG1")
+                fgt2 = FortiGate("PU-FG2")
             ilb = LoadBalancers("Internal LB\nHA Ports .52.68")
             dns = DNSPrivateResolver("PU DNS Resolver\n10.100.52.164")
             bastion = Bastions("PU Bastion\nStandard")

@@ -22,6 +22,12 @@ output "admin_password" {
   sensitive = true
 }
 
+output "rendered_config" {
+  description = "FortiOS config pushed to instance 1 (sensitive: may contain the lab PSK)."
+  value       = local.fortios_config["0"]
+  sensitive   = true
+}
+
 output "vm_ids" {
   value = [for vm in azurerm_linux_virtual_machine.fgt : vm.id]
 }

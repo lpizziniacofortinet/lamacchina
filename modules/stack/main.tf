@@ -32,6 +32,11 @@ data "azurerm_client_config" "pu" {
   provider = azurerm.pu
 }
 
+resource "random_password" "ipsec_psk" {
+  length  = 40
+  special = false
+}
+
 resource "random_string" "unique" {
   length  = 5
   upper   = false
@@ -61,6 +66,26 @@ locals {
   team_dns_ip = "10.100.1.68"
   pu_dns_ip   = "10.100.52.164"
   pu_log_ip   = "10.100.53.4"
+
+  # ------------------------------------------------------------ FortiOS day-1 (spec 6.5)
+  fortios_pair_a = templatefile("${path.module}/fortios/pair-a.conf.tftpl", {
+    location    = var.location
+    auth        = var.fortios.ipsec_auth
+    psk         = random_password.ipsec_psk.result
+    local_cert  = var.fortios.local_cert_team
+    peer_ca     = var.fortios.peer_ca
+    hq_peer_ip  = var.fortios.hq_ipsec_peer_ip
+    ilb_ip      = local.pair_a_ilb
+    rs_peer_ips = module.hub_team.route_server_ips
+  })
+
+  fortios_pair_b = templatefile("${path.module}/fortios/pair-b.conf.tftpl", {
+    auth          = var.fortios.ipsec_auth
+    psk           = random_password.ipsec_psk.result
+    local_cert    = var.fortios.local_cert_pu
+    peer_ca       = var.fortios.peer_ca
+    pu_hq_peer_ip = var.fortios.pu_hq_ipsec_peer_ip
+  })
 
   # ------------------------------------------------------------ Tags (spec 10.1)
   base_tags = {
@@ -226,14 +251,17 @@ module "hub_team" {
     accelerated_networking   = var.fortigate_team.accelerated_networking
     accept_marketplace_terms = var.fortigate_team.accept_marketplace_terms
     bgp_asn                  = 65100
-    bgp_advertised_prefixes  = [local.ip.trackside_ch] # never 10.10.0.0/16
-    untrust_ips              = ["10.100.0.132", "10.100.0.133"]
-    trust_ips                = ["10.100.0.197", "10.100.0.198"]
-    sync_ips                 = ["10.100.1.132", "10.100.1.133"]
-    mgmt_ips                 = ["10.100.1.148", "10.100.1.149"]
-    ilb_ip                   = local.pair_a_ilb
-    internal_cidrs           = [local.ip.team_hub, local.ip.spoke_data, local.ip.spoke_compute, "168.63.129.16/32"]
-    lab_allow_spoke_egress   = var.fortigate_team.lab_allow_spoke_egress
+    # Nothing originated here: 10.10.10.0/24 is learned from trackside and
+    # passed to Route Server by rm-to-rs (fortios/pair-a.conf.tftpl).
+    bgp_advertised_prefixes = []
+    untrust_ips             = ["10.100.0.132", "10.100.0.133"]
+    trust_ips               = ["10.100.0.197", "10.100.0.198"]
+    sync_ips                = ["10.100.1.132", "10.100.1.133"]
+    mgmt_ips                = ["10.100.1.148", "10.100.1.149"]
+    ilb_ip                  = local.pair_a_ilb
+    internal_cidrs          = [local.ip.team_hub, local.ip.spoke_data, local.ip.spoke_compute, "168.63.129.16/32"]
+    lab_allow_spoke_egress  = var.fortigate_team.lab_allow_spoke_egress
+    extra_config            = local.fortios_pair_a
   }
 
   tags = local.tags_team
@@ -289,6 +317,7 @@ module "hub_pu" {
     internal_cidrs           = [local.ip.pu_hub, local.ip.spoke_pu, "168.63.129.16/32"]
     lab_allow_spoke_egress   = var.fortigate_pu.lab_allow_spoke_egress
     syslog_server            = local.pu_log_ip # FW-11b
+    extra_config             = local.fortios_pair_b
   }
 
   tags = local.tags_pu
