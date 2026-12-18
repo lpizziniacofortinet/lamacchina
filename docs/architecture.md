@@ -1,8 +1,9 @@
 # LA MACCHINA — architecture
 
 This document explains the architecture defined in
-**BBR-ARCH-TEL-2026-001 v1.6** and how this repository implements it.
-The spec is the source of truth; this is the guided tour.
+**[BBR-ARCH-TEL-2026-001 v1.6](spec/BBR-ARCH-TEL-2026-001_v1.6.pdf)** and how
+this repository implements it. The spec is the source of truth; this is the
+guided tour. Section numbers below (e.g. "spec 6.4") refer to that PDF.
 
 Diagrams use the official Azure icon set and are generated from
 [`docs/diagrams/architecture.py`](diagrams/architecture.py) (see

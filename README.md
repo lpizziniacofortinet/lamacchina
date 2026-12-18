@@ -3,6 +3,10 @@
 Infrastructure-as-code for **BBR-ARCH-TEL-2026-001 v1.6**, the Blue Boar Racing
 hybrid telemetry architecture (project LA MACCHINA, Soppalco Racing Team).
 
+> 📄 **Start here:** the full architecture specification is in
+> [docs/spec/BBR-ARCH-TEL-2026-001_v1.6.pdf](docs/spec/BBR-ARCH-TEL-2026-001_v1.6.pdf).
+> It is the source of truth; this repository implements its Azure part.
+
 It deploys the Azure side of the design: a Team hub with FortiGate Pair A,
 a separate PU hub with Pair B (never peered to each other), three spokes,
 split Private DNS, private-only data services, private AKS, the AVD control
@@ -38,6 +42,7 @@ modules/
   management/       Log Analytics + Sentinel
   governance/       management groups + policy definitions/assignments
 docs/
+  spec/                     the architecture specification (PDF, v1.6)
   architecture.md           architecture explained, with diagrams
   fortigate-config.md       FortiOS config pushed via cloud-init (IPsec, BGP, policies)
   implementation-notes.md   where the code differs from the spec, and why
