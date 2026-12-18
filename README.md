@@ -29,6 +29,13 @@
 >
 > — Luca Pizziniaco, PhD
 
+<p align="center">
+  <img src="docs/images/la-macchina-render.jpg" alt="Concept render of the fictional LA MACCHINA race car in a dark blue livery" width="900">
+  <br>
+  <sub><i>LA MACCHINA — AI-generated concept render of the fictional car. Team, partner and
+  sponsor markings are part of the fiction and do not imply any real sponsorship or endorsement.</i></sub>
+</p>
+
 Infrastructure-as-code for **BBR-ARCH-TEL-2026-001 v1.6**, the Blue Boar Racing
 hybrid telemetry architecture (project LA MACCHINA, Soppalco Racing Team).
 
