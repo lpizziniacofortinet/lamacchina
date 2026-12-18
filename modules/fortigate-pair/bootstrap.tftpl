@@ -1,0 +1,117 @@
+config system global
+    set hostname ${hostname}
+    set admintimeout 30
+    set admin-sport 443
+end
+config system probe-response
+    set mode http-probe
+    set http-probe-value OK
+    set port 8008
+end
+config system interface
+    edit "port1"
+        set mode dhcp
+        set description "untrust"
+        set allowaccess probe-response
+    next
+    edit "port2"
+        set mode static
+        set ip ${trust_ip} ${trust_mask}
+        set description "trust"
+        set allowaccess probe-response ping
+    next
+%{ if dedicated ~}
+    edit "port3"
+        set mode static
+        set ip ${sync_ip} ${sync_mask}
+        set description "fgsp-sync"
+        set allowaccess ping
+    next
+    edit "port4"
+        set mode static
+        set ip ${mgmt_ip} ${mgmt_mask}
+        set description "mgmt"
+        set allowaccess ping https ssh
+    next
+%{ endif ~}
+end
+config router static
+%{ for idx, cidr in internal_cidrs ~}
+    edit ${idx + 1}
+        set dst ${cidr}
+        set gateway ${trust_gw}
+        set device "port2"
+    next
+%{ endfor ~}
+end
+%{ if peer_sync_ip != "" ~}
+config system ha
+    set session-pickup enable
+    set session-pickup-connectionless enable
+    set session-pickup-expectation enable
+end
+config system standalone-cluster
+    set standalone-group-id 1
+    set group-member-id ${member_id}
+    config cluster-peer
+        edit 1
+            set peerip ${peer_sync_ip}
+            set syncvd "root"
+        next
+    end
+end
+%{ endif ~}
+config router bgp
+    set as ${bgp_asn}
+    set router-id ${trust_ip}
+    set ebgp-multipath enable
+    set keepalive-timer 5
+    set holdtime-timer 15
+%{ if length(route_server_peer_ips) > 0 ~}
+    config neighbor
+%{ for ip in route_server_peer_ips ~}
+        edit "${ip}"
+            set remote-as 65515
+            set ebgp-enforce-multihop enable
+            set soft-reconfiguration enable
+        next
+%{ endfor ~}
+    end
+%{ endif ~}
+%{ if length(advertised) > 0 ~}
+    config network
+%{ for idx, p in advertised ~}
+        edit ${idx + 1}
+            set prefix ${p}
+        next
+%{ endfor ~}
+    end
+%{ endif ~}
+end
+%{ if lab_egress ~}
+config firewall policy
+    edit 1
+        set name "LAB-spoke-egress"
+        set srcintf "port2"
+        set dstintf "port1"
+        set srcaddr "all"
+        set dstaddr "all"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat enable
+        set logtraffic all
+    next
+    edit 2
+        set name "LAB-east-west"
+        set srcintf "port2"
+        set dstintf "port2"
+        set srcaddr "all"
+        set dstaddr "all"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set logtraffic all
+    next
+end
+%{ endif ~}

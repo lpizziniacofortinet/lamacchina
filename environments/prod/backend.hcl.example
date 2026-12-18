@@ -1,0 +1,5 @@
+subscription_id      = "00000000-0000-0000-0000-000000000000"
+resource_group_name  = "rg-bb-tfstate-weu"
+storage_account_name = "stbbtfstateplatform"
+container_name       = "tfstate"
+key                  = "la-macchina/prod.tfstate"

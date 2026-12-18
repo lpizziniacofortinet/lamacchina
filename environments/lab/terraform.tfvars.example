@@ -1,0 +1,4 @@
+subscription_id = "00000000-0000-0000-0000-000000000000"
+
+# Optional: Entra group that becomes SQL admin and Key Vault Administrator.
+# admin_object_id = "00000000-0000-0000-0000-000000000000"

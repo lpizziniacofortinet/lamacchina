@@ -1,0 +1,46 @@
+output "team_hub" {
+  value = {
+    vnet_id          = module.hub_team.vnet_id
+    pair_a_ilb       = module.hub_team.nva_ilb_ip
+    pair_a_public_ip = module.hub_team.nva_public_ip
+    route_server_ips = module.hub_team.route_server_ips
+    dns_inbound_ip   = module.hub_team.dns_inbound_ip
+  }
+}
+
+output "pu_hub" {
+  value = {
+    vnet_id          = module.hub_pu.vnet_id
+    pair_b_ilb       = module.hub_pu.nva_ilb_ip
+    pair_b_public_ip = module.hub_pu.nva_public_ip
+    dns_inbound_ip   = module.hub_pu.dns_inbound_ip
+  }
+}
+
+output "chassis_kafka_bootstrap" {
+  value = "${module.data_chassis.eventhub_namespace_fqdn}:9093"
+}
+
+output "pu_kafka_bootstrap" {
+  value = "${module.data_pu.eventhub_namespace_fqdn}:9093"
+}
+
+output "adx_chassis_uri" {
+  value = module.data_chassis.adx_cluster_uri
+}
+
+output "adx_pu_uri" {
+  value = module.data_pu.adx_cluster_uri
+}
+
+output "aks_oidc_issuer_url" {
+  value = module.aks.aks_oidc_issuer_url
+}
+
+output "fortigate_admin_passwords" {
+  value = {
+    pair_a = module.hub_team.fortigate_admin_password
+    pair_b = module.hub_pu.fortigate_admin_password
+  }
+  sensitive = true
+}
