@@ -1,5 +1,34 @@
 # LA MACCHINA — Azure infrastructure (Terraform)
 
+> [!IMPORTANT]
+> **Disclaimer — personal study project, not a real project.**
+>
+> - This is a personal exercise I wrote while preparing for the Microsoft
+>   **AZ-305: Designing Microsoft Azure Infrastructure Solutions** exam, after
+>   an Azure Cloud Architect course. Its only purpose is to practise
+>   architecture design (landing zones, hybrid networking, isolation,
+>   governance, data platforms, cost control) on a realistic, demanding
+>   scenario, and to turn that design into Terraform.
+> - **It is not intended to be implemented for any racing team or any other
+>   organization**, and it was not commissioned by, built for, or shared with
+>   any of them.
+> - **Every company, team, project and person in it is fictional**:
+>   *Blue Boar Racing*, *Soppalco Racing Team*, *LA MACCHINA*, *Valkyrie
+>   Powertrains* and every name, address, contract, budget and figure in the
+>   documents. Any resemblance to real organizations, people or products,
+>   including any name that turns out to be in use, is purely coincidental.
+> - Real organizations, regulations and products (Microsoft Azure, Fortinet
+>   FortiGate, the FIA, Formula One Management, GDPR, ISO/IEC 27001, UNECE
+>   R155/R156 and others) are mentioned only to make the scenario realistic.
+>   This project is **not affiliated with, endorsed by or representative of**
+>   any of them, including my current or past employers. All opinions and
+>   design choices are my own.
+> - Regulatory and legal content is a learning exercise, not legal or
+>   compliance advice. The code has not been reviewed for production use:
+>   deploying it creates billable Azure resources, at your own risk and cost.
+>
+> — Luca Pizziniaco, PhD
+
 Infrastructure-as-code for **BBR-ARCH-TEL-2026-001 v1.6**, the Blue Boar Racing
 hybrid telemetry architecture (project LA MACCHINA, Soppalco Racing Team).
 
